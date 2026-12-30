@@ -1,0 +1,40 @@
+# Posts each new Strigma release to the announcements channel of our Discord server.
+# Needs the Actions secret DISCORD_WEBHOOK_URL (the channel's webhook).
+name: Announce on Discord
+
+on:
+  release:
+    types: [released] # stable releases only, not prereleases
+
+permissions: {}
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post the release
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TAG: ${{ github.event.release.tag_name }}
+          URL: ${{ github.event.release.html_url }}
+          NOTES: ${{ github.event.release.body }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DISCORD_WEBHOOK_URL}" ]]; then
+            echo "::error::The secret DISCORD_WEBHOOK_URL is missing"
+            exit 1
+          fi
+          # Discord takes 4096 characters of notes at most.
+          jq -n '{
+            content: "Strigma \(env.TAG | ltrimstr("v")) is out. Update in the app, or [download it for macOS](<https://strigma.com/download/mac>).",
+            embeds: [{
+              title: "What’s new in \(env.TAG | ltrimstr("v"))",
+              url: env.URL,
+              color: 8742380,
+              description: (env.NOTES | if length > 4000 then .[:4000] + "…" else . end)
+            }],
+            allowed_mentions: {parse: []}
+          }' > message.json
+          curl --fail-with-body --silent --show-error --retry 3 \
+            -H 'Content-Type: application/json' -d @message.json "${DISCORD_WEBHOOK_URL}"
